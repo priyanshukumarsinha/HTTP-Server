@@ -58,7 +58,7 @@ main: accept  ->  queue of clients  ->  4 workers: read, find the file, answer, 
 
 ## Tests and speed
 
-`make test` runs 35 checks, such as 19 ways to reach private files, broken requests, silent clients and 2,000 requests from 50 clients. They also run after every push on Linux and macOS, and again with tools that look for memory and threading mistakes.
+`make test` runs 30 checks, such as 19 ways to reach private files, broken requests, silent clients and 2,000 requests from 50 clients. They also run after every push on Linux and macOS, and again with tools that look for memory and threading mistakes.
 
 With 1,000 clients at once on a 2-core machine, it answered about 26,000 requests a second with no errors. [docs/LOAD_TEST.md](docs/LOAD_TEST.md) has the setup and all the numbers.
 
