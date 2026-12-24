@@ -32,6 +32,8 @@ struct Route * addRoute(struct Route * root, char* key, char* value) {
 	}else {
 		root->left = addRoute(root->left, key, value);
 	}
+
+	return root;
 }
 
 
@@ -44,8 +46,8 @@ struct Route * search(struct Route * root, char* key) {
 		return root;
 	}else if (strcmp(key, root->key) > 0) {
 		return search(root->right, key);
-	}else if (strcmp(key, root->key) < 0) {
-		return search(root->left, key);
-	}  
+	}
+
+	return search(root->left, key);
 
 }

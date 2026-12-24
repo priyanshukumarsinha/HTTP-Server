@@ -8,7 +8,9 @@
 #include <unistd.h>
 #include <errno.h>
 #include <pthread.h>
-#include <queue.h>
+#include <sys/time.h>
+
+#include "queue.h"
 
 #include "HTTP_Server.h"
 #include "Response.h"
@@ -27,6 +29,84 @@ typedef struct {
 Queue task_queue;
 pthread_mutex_t queue_mutex = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t queue_cond = PTHREAD_COND_INITIALIZER;
+
+// Sends every byte, even if the system takes them in parts
+static int send_all(int client_socket, const char *data, size_t length) {
+    size_t sent = 0;
+    while (sent < length) {
+        // MSG_NOSIGNAL: a client that hangs up must not stop the server
+        ssize_t n = send(client_socket, data + sent, length - sent, MSG_NOSIGNAL);
+        if (n <= 0) {
+            return -1;
+        }
+        sent += (size_t)n;
+    }
+    return 0;
+}
+
+static void send_response(int client_socket, const char *status, const char *type, const char *body, size_t length) {
+    char header[256];
+    int header_length = snprintf(header, sizeof(header),
+        "HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",
+        status, type, length);
+
+    if (send_all(client_socket, header, (size_t)header_length) == 0) {
+        send_all(client_socket, body, length);
+    }
+}
+
+static void handle_client(int client_socket, struct Route *route) {
+    // A silent client may hold a worker for five seconds at most
+    struct timeval timeout = { .tv_sec = 5, .tv_usec = 0 };
+    setsockopt(client_socket, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+
+    char request[8192];
+    ssize_t received = read(client_socket, request, sizeof(request) - 1);
+    if (received <= 0) {
+        close(client_socket);
+        return;
+    }
+    request[received] = '\0';
+
+    // The first line looks like: GET /about HTTP/1.1
+    char method[16], path[1024];
+    if (sscanf(request, "%15s %1023s", method, path) != 2) {
+        const char *message = "Bad request";
+        send_response(client_socket, "400 Bad Request", "text/plain", message, strlen(message));
+        printf("400 unreadable request\n");
+        close(client_socket);
+        return;
+    }
+
+    char file[256];
+    const char *status = "200 OK";
+    const char *type = "text/html";
+
+    if (strncmp(path, "/static/", 8) == 0) {
+        snprintf(file, sizeof(file), "static/index.css");
+        type = "text/css";
+    } else {
+        struct Route *destination = search(route, path);
+        if (destination == NULL) {
+            status = "404 Not Found";
+        }
+        snprintf(file, sizeof(file), "templates/%s", destination == NULL ? "404.html" : destination->value);
+    }
+
+    size_t length = 0;
+    char *body = render_static_file(file, &length);
+    if (body == NULL) {
+        const char *message = "Page file is missing";
+        status = "500 Internal Server Error";
+        send_response(client_socket, status, "text/plain", message, strlen(message));
+    } else {
+        send_response(client_socket, status, type, body, length);
+        free(body);
+    }
+
+    printf("%.3s %s %s\n", status, method, path);
+    close(client_socket);
+}
 
 // Worker thread function
 void *worker_thread(void *arg) {
@@ -47,62 +127,7 @@ void *worker_thread(void *arg) {
         int client_socket = task->client_socket;
         struct Route *route = task->route;
 
-        // Read client message
-        char client_msg[1024];
-        read(client_socket, client_msg, sizeof(client_msg));
-        printf("Client: %s\n", client_msg);
-
-        // Parse HTTP method and route
-        char *method = NULL, *urlRoute = NULL;
-        char *client_http_header = strtok(client_msg, "\n");
-        printf("\n%s\n", client_http_header);
-
-        char *header_token = strtok(client_http_header, " ");
-        int header_parse_counter = 0;
-
-        while (header_token != NULL) {
-            switch (header_parse_counter) {
-                case 0:
-                    method = header_token;
-                    break;
-                case 1:
-                    urlRoute = header_token;
-                    break;
-            }
-            header_token = strtok(NULL, " ");
-            header_parse_counter++;
-        }
-
-        printf("The method is %s\n", method);
-        printf("The route is %s\n", urlRoute);
-
-        // Determine the response template
-        char template[100] = "";
-        if (strstr(urlRoute, "/static/") != NULL) {
-            strcat(template, "static/index.css");
-        } else {
-            struct Route *destination = search(route, urlRoute);
-            strcat(template, "templates/");
-
-            if (destination == NULL) {
-                strcat(template, "404.html");
-            } else {
-                strcat(template, destination->value);
-            }
-        }
-
-        // Send the response
-        char *response_data = render_static_file(template);
-        char http_header[4096] = "HTTP/1.1 200 OK\r\n";
-        strcat(http_header, "Content-Type: text/html\r\n\r\n");
-        strcat(http_header, response_data);
-        strcat(http_header, "\r\n\r\n");
-
-        send(client_socket, http_header, strlen(http_header), 0);
-        printf("Response sent successfully: %s\n", http_header);
-
-        close(client_socket);
-        free(response_data);
+        handle_client(client_socket, route);
         free(task);
     }
     return NULL;
