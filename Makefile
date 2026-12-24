@@ -23,3 +23,9 @@ clean:
 	-rm -f src/*.a
 	-rm -f src/*.o
 	-rm -f $(exec)
+
+# Build, then check the running server
+test: $(exec)
+	python3 tests/run.py
+
+.PHONY: clean test
