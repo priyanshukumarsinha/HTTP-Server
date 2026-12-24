@@ -1,28 +1,24 @@
-# Compiler and Flags
-CC = gcc
-CFLAGS = -Iinclude
-DEPS = HTTP_Server.h Response.h Routes.h
+CC ?= gcc
+CFLAGS ?= -O2 -g -Wall -Wextra
+flags = -std=gnu11 $(CFLAGS) -Iinclude -pthread
 exec = server
 sources = $(wildcard src/*.c)
 objects = $(sources:.c=.o)
-flags = -g -Wall -lm -ldl -fPIC -rdynamic -pthread -I./include
 
 # Build the executable
 $(exec): $(objects)
-	$(CC) $(objects) $(flags) -o $(exec)
+	$(CC) $(flags) $(objects) $(LDFLAGS) -o $(exec)
 
-# Rule to compile .c files into .o files
-%.o: %.c $(DEPS)
-	$(CC) -c $(flags) $< -o $@
+# Rule to compile .c files into .o files. -MMD also writes down which headers
+# each file uses, so changing a header rebuilds the right files
+%.o: %.c
+	$(CC) $(flags) -MMD -c $< -o $@
+
+-include $(objects:.o=.d)
 
 # Clean up generated files
 clean:
-	-rm -f *.out
-	-rm -f *.o
-	-rm -f *.a
-	-rm -f src/*.a
-	-rm -f src/*.o
-	-rm -f $(exec)
+	-rm -f src/*.o src/*.d $(exec)
 
 # Build, then check the running server
 test: $(exec)

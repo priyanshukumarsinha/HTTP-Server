@@ -1,0 +1,59 @@
+name: Build and test
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.system }}
+    steps:
+      - uses: actions/checkout@v6
+      - run: make test
+        timeout-minutes: 10
+
+  # The same checks with the compiler watching for memory and threading mistakes
+  sanitizers:
+    strategy:
+      fail-fast: false
+      matrix:
+        check: ["address,undefined", "thread"]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: make test CFLAGS="-g -O1 -Wall -Wextra -fsanitize=${{ matrix.check }}"
+        timeout-minutes: 10
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: docker build -t http-server .
+      - name: The container answers
+        run: |
+          docker run -d --name server -p 6969:6969 http-server
+          sleep 1
+          curl -fsS localhost:6969/ | grep "Hello From Server"
+          time docker stop server
+          docker logs server
+
+  # Pushing a tag such as v1.0 puts a Linux program on the Releases page
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, sanitizers, docker]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - run: make LDFLAGS=-static && mv server http-server-linux
+      - run: gh release create "$GITHUB_REF_NAME" http-server-linux --title "HTTP Server $GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

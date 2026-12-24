@@ -51,3 +51,10 @@ struct Route * search(struct Route * root, char* key) {
 	return search(root->left, key);
 
 }
+
+void freeRoutes(struct Route * root) {
+	if (root == NULL) return;
+	freeRoutes(root->left);
+	freeRoutes(root->right);
+	free(root);
+}

@@ -1,0 +1,9 @@
+.git
+.github
+docs
+tests
+*.png
+*.jpg
+**/*.o
+**/*.d
+server
